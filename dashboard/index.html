@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Olist: what late deliveries cost a marketplace</title>
+<meta name="claude:search" content="An interactive analytics report on about 99,000 orders from the Brazilian marketplace Olist. It shows how late deliveries drive bad reviews, where delays happen by state and month, how rarely customers return, and how concentrated sellers are. White report layout with blue and orange charts, hover tooltips and toggles, ending with prioritised recommendations. Also known as a data analyst portfolio dashboard or case study.">
+<meta name="description" content="Analysis of 99,441 orders from Olist, the Brazilian marketplace: delivery performance, reviews, retention and sellers.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --page: #f4f5f6;
+    --surface: #ffffff;
+    --ink: #1b1f24;
+    --ink-2: #555e69;
+    --ink-3: #868e98;
+    --line: rgba(27, 31, 36, 0.09);
+    --line-strong: rgba(27, 31, 36, 0.18);
+    --ontime: #257de0;
+    --ontime-soft: #9dc8f7;
+    --late: #f47230;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 400 15px/1.55 var(--sans);
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+  .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* header */
+  header { padding: 48px 0 28px; }
+  .source { color: var(--ink-2); font-size: 13px; margin: 0 0 20px; }
+  .source a { color: inherit; }
+  h1 {
+    font-weight: 500; font-size: 36px; line-height: 1.18; letter-spacing: -0.01em;
+    max-width: 760px; margin: 0 0 16px;
+  }
+  .lede { max-width: 700px; color: var(--ink-2); font-size: 17px; margin: 0; }
+
+  /* KPI strip: one row, divided, not cards */
+  .kpis {
+    display: grid; grid-template-columns: repeat(6, 1fr);
+    background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+    margin: 28px 0 0;
+  }
+  .kpi { padding: 16px 18px; border-left: 1px solid var(--line); }
+  .kpi:first-child { border-left: 0; }
+  .kpi .label { color: var(--ink-2); font-size: 13px; }
+  .kpi .value { font-family: var(--mono); font-size: 22px; font-weight: 500; margin-top: 4px; }
+  .kpi .value.late { color: #c4501a; }
+
+  /* sections: narrative left, chart right */
+  section { padding: 44px 0; border-top: 1px solid var(--line); }
+  section:first-of-type { border-top: 0; }
+  .row { display: grid; grid-template-columns: 4fr 8fr; gap: 40px; align-items: start; }
+  .row + .row { margin-top: 40px; }
+  h2 { font-weight: 500; font-size: 22px; line-height: 1.3; margin: 0 0 12px; }
+  .text p { color: var(--ink-2); margin: 0 0 12px; }
+  .text strong { color: var(--ink); font-weight: 500; }
+  .figure { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 18px 20px 12px; }
+  .fig-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 8px; }
+  .fig-title { font-size: 14px; font-weight: 500; }
+  .fig-note { font-size: 12.5px; color: var(--ink-3); margin-top: 6px; }
+  .legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink-2); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+
+  /* segmented control */
+  .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 5px; overflow: hidden; }
+  .seg button {
+    font: 400 12.5px var(--sans); color: var(--ink-2); background: transparent; border: 0;
+    padding: 4px 10px; cursor: pointer;
+  }
+  .seg button + button { border-left: 1px solid var(--line-strong); }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  .seg button:focus-visible { outline: 2px solid var(--ontime); outline-offset: -2px; }
+
+  /* charts */
+  svg { display: block; width: 100%; overflow: visible; }
+  svg text { font-family: var(--sans); font-size: 11.5px; fill: var(--ink-3); }
+  svg .val { font-family: var(--mono); fill: var(--ink); font-size: 11.5px; }
+  svg .grid line { stroke: var(--line); }
+  svg .base { stroke: var(--line-strong); }
+  svg .hit { fill: transparent; cursor: default; }
+  svg .mark { transition: opacity 120ms ease-out; }
+  svg.dim .mark { opacity: 0.45; }
+  svg.dim .mark.on { opacity: 1; }
+  #tip {
+    position: fixed; pointer-events: none; z-index: 10; opacity: 0;
+    background: var(--ink); color: #fff; border-radius: 5px; padding: 8px 10px;
+    font-size: 12.5px; line-height: 1.45; max-width: 260px; transition: opacity 80ms ease-out;
+  }
+  #tip b { font-weight: 500; }
+  #tip .num { color: #fff; }
+
+  /* model callout as a small table */
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th { text-align: left; font-weight: 500; color: var(--ink-2); padding: 8px 10px; border-bottom: 1px solid var(--line-strong); }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  .stats { margin-top: 18px; }
+
+  /* recommendations */
+  ol.recs { margin: 0; padding: 0; list-style: none; counter-reset: r; }
+  ol.recs li {
+    counter-increment: r; display: grid; grid-template-columns: 36px 1fr 220px; gap: 16px;
+    padding: 18px 0; border-top: 1px solid var(--line); align-items: baseline;
+  }
+  ol.recs li::before { content: counter(r); font-family: var(--mono); color: var(--ink-3); }
+  ol.recs h3 { margin: 0 0 4px; font-size: 16px; font-weight: 500; }
+  ol.recs p { margin: 0; color: var(--ink-2); }
+  ol.recs .impact { font-size: 13.5px; color: var(--ink); }
+  ol.recs .impact span { display: block; color: var(--ink-3); font-size: 12.5px; }
+
+  footer { padding: 36px 0 56px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 13.5px; }
+  footer .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
+  footer h4 { margin: 0 0 6px; font-weight: 500; color: var(--ink); font-size: 14px; }
+  footer p { margin: 0; }
+  footer a { color: inherit; }
+
+  @media (max-width: 900px) {
+    .row { grid-template-columns: 1fr; gap: 20px; }
+    .kpis { grid-template-columns: repeat(3, 1fr); }
+    .kpi:nth-child(4) { border-left: 0; }
+    .kpi:nth-child(n+4) { border-top: 1px solid var(--line); }
+    ol.recs li { grid-template-columns: 28px 1fr; }
+    ol.recs .impact { grid-column: 2; }
+    footer .cols { grid-template-columns: 1fr; }
+    h1 { font-size: 28px; }
+  }
+</style>
+</head>
+<body>
+<div id="tip" role="tooltip"></div>
+
+<header class="wrap">
+  <p class="source">Olist marketplace, Brazil · <span id="period"></span> ·
+    <a href="https://github.com/olist/work-at-olist-data" target="_blank" rel="noopener">public dataset</a></p>
+  <h1 id="headline"></h1>
+  <p class="lede" id="lede"></p>
+  <div class="kpis" id="kpis"></div>
+</header>
+
+<main class="wrap">
+
+  <section>
+    <div class="row">
+      <div class="text">
+        <h2>Growth is strong, so the problem is not demand</h2>
+        <p id="growth-text"></p>
+      </div>
+      <div class="figure">
+        <div class="fig-head">
+          <div class="fig-title" id="monthly-title">GMV by month</div>
+          <div class="seg" role="group" aria-label="Measure">
+            <button type="button" data-m="gmv_brl" aria-pressed="true">GMV</button>
+            <button type="button" data-m="orders" aria-pressed="false">Orders</button>
+            <button type="button" data-m="avg_order_value_brl" aria-pressed="false">Avg order</button>
+          </div>
+        </div>
+        <div id="ch-monthly"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="row">
+      <div class="text">
+        <h2>Customers forgive almost anything except a missed delivery date</h2>
+        <p id="delay-text"></p>
+        <table class="stats" aria-label="Model results">
+          <thead><tr><th>Logistic regression</th><th class="num">Estimate</th></tr></thead>
+          <tbody id="model-table"></tbody>
+        </table>
+        <p class="fig-note">Controls: order value, freight share, items, number of sellers, distance, category, state, month. Observational data: the model reduces confounding, it does not prove causation.</p>
+      </div>
+      <div>
+        <div class="figure">
+          <div class="fig-head">
+            <div class="fig-title">1–2 star reviews by delivery date versus promise</div>
+            <div class="legend"><span><i style="background:var(--ontime)"></i>Early or on time</span><span><i style="background:var(--late)"></i>Late</span></div>
+          </div>
+          <div id="ch-delay"></div>
+        </div>
+        <div class="figure" style="margin-top:16px">
+          <div class="fig-head"><div class="fig-title">Late deliveries and review score, by month</div></div>
+          <div id="ch-latemonthly"></div>
+          <div class="fig-note" id="corr-note"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="row">
+      <div class="text">
+        <h2>Most late orders leave the seller on time</h2>
+        <p id="root-text"></p>
+      </div>
+      <div>
+        <div class="figure">
+          <div class="fig-head"><div class="fig-title">All late deliveries, by seller handover</div></div>
+          <div id="ch-root"></div>
+        </div>
+        <div class="figure" style="margin-top:16px">
+          <div class="fig-head">
+            <div class="fig-title">Late delivery rate by customer state</div>
+            <div class="seg" role="group" aria-label="Sort states">
+              <button type="button" data-s="late_rate" aria-pressed="true">By late rate</button>
+              <button type="button" data-s="late_orders" aria-pressed="false">By late orders</button>
+            </div>
+          </div>
+          <div id="ch-states"></div>
+          <div class="fig-note">States with at least 300 delivered orders. Dashed line: marketplace average.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="row">
+      <div class="text">
+        <h2>The promised date is padded by almost two weeks</h2>
+        <p id="promise-text"></p>
+      </div>
+      <div class="figure">
+        <div class="fig-head"><div class="fig-title">Delivered orders by days versus the promised date</div></div>
+        <div id="ch-promise"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="row">
+      <div class="text">
+        <h2>Almost nobody comes back, late or not</h2>
+        <p id="retention-text"></p>
+      </div>
+      <div class="figure">
+        <div class="fig-head"><div class="fig-title">Share of each monthly cohort ordering again, by months since first purchase</div></div>
+        <div id="ch-cohort"></div>
+        <div class="fig-note">Darker cells: more customers came back (highest cell 0.7%). Same-month repeats are excluded because they are mostly split baskets. Hover a cell for counts.</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="row">
+      <div class="text">
+        <h2>A small group of sellers carries the marketplace</h2>
+        <p id="seller-text"></p>
+      </div>
+      <div class="figure">
+        <div class="fig-head">
+          <div class="fig-title">Sellers grouped into deciles by GMV</div>
+          <div class="legend"><span><i style="background:var(--ontime)"></i>Share of GMV</span><span><i style="background:var(--ontime-soft)"></i>Share of 1–2 star reviews</span></div>
+        </div>
+        <div id="ch-sellers"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2 style="margin-bottom:8px">What I would do, in order</h2>
+    <p class="text" style="color:var(--ink-2);margin:0 0 16px;max-width:700px">Impact figures cover the last 12 complete months and are estimates from observational data; each one should be confirmed with a controlled test before full rollout.</p>
+    <ol class="recs" id="recs"></ol>
+  </section>
+</main>
+
+<footer class="wrap">
+  <div class="cols">
+    <div><h4>Data</h4><p>9 tables from Olist's public dataset: 99,441 orders, 3,095 sellers, 1M geolocation points. Analysis window January 2017 – August 2018 (complete months only).</p></div>
+    <div><h4>Method</h4><p>DuckDB warehouse (raw → staging → marts), 27 automated data quality tests, logistic regression in statsmodels, GitHub Actions on every push.</p></div>
+    <div><h4>Author</h4><p>Hasan Cihan Bilgin · <a href="https://github.com/HasanCihanBilgin/olist-marketplace-analytics">Code on GitHub</a></p></div>
+  </div>
+</footer>
+
+<script>
+const DATA = {"metrics":{"kpis":{"orders":97910.0,"customers":94707.0,"gmv_brl":13449530.0,"freight_brl":2238867.0,"avg_order_value_brl":160.24,"late_delivery_rate":0.0679,"early_delivery_rate":0.9187,"median_delivery_days":10.2,"avg_promised_days":23.6,"avg_review_score":4.12,"negative_review_rate":0.1385},"retention":{"customers":94990.0,"ever_returned_rate":0.0217,"returned_within_180d_rate":0.0199,"median_days_to_return":74.0,"avg_lifetime_spend_returning":321.38,"avg_lifetime_spend_one_time":162.26,"share_of_spend_from_returns":0.0226},"model_late_delivery_negative_review":{"n_orders":95082,"n_late":6333,"negative_rate_late":0.6246644560240012,"negative_rate_on_time":0.0925869587262955,"odds_ratio":16.417666342245475,"odds_ratio_ci_low":15.468702999347387,"odds_ratio_ci_high":17.424846035034196,"p_value":0.0,"marginal_effect_pp":50.765840527180096,"marginal_effect_ci_low_pp":49.47667521984332,"marginal_effect_ci_high_pp":52.05500583451686,"pseudo_r2":0.16863488069968158},"model_late_first_delivery_return":{"n_customers":54941,"n_late_first_order":3643,"return_rate_late":0.01564644523744167,"return_rate_on_time":0.020351670630433936,"difference_pp":-0.47052253929922677,"difference_ci_low_pp":-0.8916441146579117,"difference_ci_high_pp":-0.049400963940541845,"two_proportion_p_value":0.028529760757005862,"adjusted_odds_ratio":0.8071827196488144,"adjusted_odds_ratio_ci_low":0.6140921977064673,"adjusted_odds_ratio_ci_high":1.060987169895767,"adjusted_p_value":0.12464206379471517},"impact":{"period":"2017-09-01 to 2018-08-31","orders_delivered_last_12m":74206,"late_orders_last_12m":5762,"negative_reviews_last_12m":11374,"negative_reviews_caused_by_lateness_last_12m":2925,"share_of_negative_reviews_caused_by_lateness":0.2571766951974782,"negative_reviews_avoided_if_late_rate_halved":1463,"share_late_with_seller_on_time":0.7222,"share_late_with_seller_missed_deadline":0.2778,"late_rate_when_seller_missed_deadline":0.208,"late_rate_when_seller_on_time":0.0539,"top_3_states_by_late_orders":["SP","RJ","MG"],"top_3_states_share_of_late_orders":0.5867768595041323,"rj_share_of_deliveries":0.12801907328703224,"rj_share_of_late_orders":0.2288031833486379,"rj_late_rate":0.1211,"peak_months_share_of_late_orders_last_12m":0.5480735855605693,"late_rate_outside_peak_months_last_12m":0.048800599700149924,"first_time_customers_last_12m":72764,"avg_spend_after_return_brl":172.4827180232558,"gmv_per_1pp_more_returning_customers_brl":125505.32494244186,"gmv_last_12m_brl":10368678.87,"problem_sellers":28,"problem_sellers_share_of_gmv":0.0232,"problem_sellers_share_of_negative_reviews":0.0595}},"monthly":[{"purchase_month":"2017-01-01","orders":787,"gmv_brl":120098.0,"avg_order_value_brl":174.01,"late_delivery_rate":0.0293,"avg_review_score":4.093},{"purchase_month":"2017-02-01","orders":1718,"gmv_brl":244959.0,"avg_order_value_brl":165.05,"late_delivery_rate":0.0296,"avg_review_score":4.102},{"purchase_month":"2017-03-01","orders":2617,"gmv_brl":368341.0,"avg_order_value_brl":162.64,"late_delivery_rate":0.0456,"avg_review_score":4.132},{"purchase_month":"2017-04-01","orders":2377,"gmv_brl":353843.0,"avg_order_value_brl":170.74,"late_delivery_rate":0.0656,"avg_review_score":4.067},{"purchase_month":"2017-05-01","orders":3640,"gmv_brl":503159.0,"avg_order_value_brl":160.09,"late_delivery_rate":0.0299,"avg_review_score":4.177},{"purchase_month":"2017-06-01","orders":3205,"gmv_brl":429917.0,"avg_order_value_brl":155.9,"late_delivery_rate":0.0303,"avg_review_score":4.176},{"purchase_month":"2017-07-01","orders":3946,"gmv_brl":492287.0,"avg_order_value_brl":146.67,"late_delivery_rate":0.0279,"avg_review_score":4.227},{"purchase_month":"2017-08-01","orders":4272,"gmv_brl":568246.0,"avg_order_value_brl":154.96,"late_delivery_rate":0.0291,"avg_review_score":4.268},{"purchase_month":"2017-09-01","orders":4227,"gmv_brl":621416.0,"avg_order_value_brl":169.65,"late_delivery_rate":0.0439,"avg_review_score":4.222},{"purchase_month":"2017-10-01","orders":4547,"gmv_brl":660180.0,"avg_order_value_brl":168.21,"late_delivery_rate":0.0418,"avg_review_score":4.174},{"purchase_month":"2017-11-01","orders":7423,"gmv_brl":1003862.0,"avg_order_value_brl":158.12,"late_delivery_rate":0.124,"avg_review_score":3.949},{"purchase_month":"2017-12-01","orders":5620,"gmv_brl":742184.0,"avg_order_value_brl":153.49,"late_delivery_rate":0.0746,"avg_review_score":4.04},{"purchase_month":"2018-01-01","orders":7187,"gmv_brl":945456.0,"avg_order_value_brl":153.4,"late_delivery_rate":0.057,"avg_review_score":4.067},{"purchase_month":"2018-02-01","orders":6625,"gmv_brl":837895.0,"avg_order_value_brl":147.97,"late_delivery_rate":0.1413,"avg_review_score":3.859},{"purchase_month":"2018-03-01","orders":7168,"gmv_brl":981051.0,"avg_order_value_brl":160.82,"late_delivery_rate":0.1896,"avg_review_score":3.764},{"purchase_month":"2018-04-01","orders":6919,"gmv_brl":993593.0,"avg_order_value_brl":167.17,"late_delivery_rate":0.045,"avg_review_score":4.17},{"purchase_month":"2018-05-01","orders":6833,"gmv_brl":992872.0,"avg_order_value_brl":167.74,"late_delivery_rate":0.0656,"avg_review_score":4.21},{"purchase_month":"2018-06-01","orders":6145,"gmv_brl":863266.0,"avg_order_value_brl":166.09,"late_delivery_rate":0.0116,"avg_review_score":4.288},{"purchase_month":"2018-07-01","orders":6233,"gmv_brl":878044.0,"avg_order_value_brl":166.82,"late_delivery_rate":0.0338,"avg_review_score":4.29},{"purchase_month":"2018-08-01","orders":6421,"gmv_brl":848860.0,"avg_order_value_brl":155.28,"late_delivery_rate":0.0619,"avg_review_score":4.288}],"delay":[{"delivery_vs_promise":"1. 10+ days early","reviewed_orders":61523,"avg_review_score":4.32,"negative_review_rate":0.0889,"five_star_rate":0.6396},{"delivery_vs_promise":"2. 1-9 days early","reviewed_orders":26640,"avg_review_score":4.23,"negative_review_rate":0.0999,"five_star_rate":0.5892},{"delivery_vs_promise":"3. On the promised day","reviewed_orders":1280,"avg_review_score":4.03,"negative_review_rate":0.1242,"five_star_rate":0.5062},{"delivery_vs_promise":"4. 1-3 days late","reviewed_orders":1852,"avg_review_score":3.29,"negative_review_rate":0.3213,"five_star_rate":0.3315},{"delivery_vs_promise":"5. 4-7 days late","reviewed_orders":1748,"avg_review_score":2.1,"negative_review_rate":0.6768,"five_star_rate":0.1407},{"delivery_vs_promise":"6. 8-14 days late","reviewed_orders":1446,"avg_review_score":1.67,"negative_review_rate":0.8015,"five_star_rate":0.0685},{"delivery_vs_promise":"7. 15+ days late","reviewed_orders":1335,"avg_review_score":1.72,"negative_review_rate":0.7835,"five_star_rate":0.0719}],"rootCause":[{"seller_handover":"Seller missed ship deadline","delivered_orders":8723,"late_orders":1814,"late_rate":0.208,"median_handling_days":7.6,"median_transit_days":7.2,"share_of_all_late_orders":0.2778},{"seller_handover":"Seller on time","delivered_orders":87581,"late_orders":4717,"late_rate":0.0539,"median_handling_days":2.0,"median_transit_days":7.1,"share_of_all_late_orders":0.7222}],"states":[{"customer_state":"SP","region":"Southeast","delivered_orders":40494,"late_orders":1820,"late_rate":0.0449,"median_delivery_days":7.2,"avg_promised_days":19.1,"median_distance_km":164.0,"freight_to_item_value":0.1389,"avg_review_score":4.25},{"customer_state":"RJ","region":"Southeast","delivered_orders":12350,"late_orders":1495,"late_rate":0.1211,"median_delivery_days":12.0,"avg_promised_days":26.4,"median_distance_km":394.0,"freight_to_item_value":0.1682,"avg_review_score":3.97},{"customer_state":"MG","region":"Southeast","delivered_orders":11354,"late_orders":519,"late_rate":0.0457,"median_delivery_days":10.3,"avg_promised_days":24.5,"median_distance_km":490.0,"freight_to_item_value":0.1719,"avg_review_score":4.19},{"customer_state":"BA","region":"Northeast","delivered_orders":3256,"late_orders":396,"late_rate":0.1216,"median_delivery_days":16.9,"avg_promised_days":29.4,"median_distance_km":1422.0,"freight_to_item_value":0.1976,"avg_review_score":3.93},{"customer_state":"RS","region":"South","delivered_orders":5344,"late_orders":325,"late_rate":0.0608,"median_delivery_days":13.2,"avg_promised_days":28.5,"median_distance_km":856.0,"freight_to_item_value":0.1823,"avg_review_score":4.18},{"customer_state":"SC","region":"South","delivered_orders":3546,"late_orders":291,"late_rate":0.0821,"median_delivery_days":13.0,"avg_promised_days":25.8,"median_distance_km":528.0,"freight_to_item_value":0.1738,"avg_review_score":4.13},{"customer_state":"ES","region":"Southeast","delivered_orders":1995,"late_orders":214,"late_rate":0.1073,"median_delivery_days":13.6,"avg_promised_days":25.6,"median_distance_km":762.0,"freight_to_item_value":0.1826,"avg_review_score":4.08},{"customer_state":"PR","region":"South","delivered_orders":4923,"late_orders":199,"late_rate":0.0404,"median_delivery_days":10.4,"avg_promised_days":24.6,"median_distance_km":426.0,"freight_to_item_value":0.1738,"avg_review_score":4.24},{"customer_state":"CE","region":"Northeast","delivered_orders":1279,"late_orders":176,"late_rate":0.1376,"median_delivery_days":18.2,"avg_promised_days":31.4,"median_distance_km":2292.0,"freight_to_item_value":0.2131,"avg_review_score":3.94},{"customer_state":"PE","region":"Northeast","delivered_orders":1593,"late_orders":153,"late_rate":0.096,"median_delivery_days":15.7,"avg_promised_days":31.1,"median_distance_km":2082.0,"freight_to_item_value":0.2278,"avg_review_score":4.08},{"customer_state":"GO","region":"Center-West","delivered_orders":1957,"late_orders":128,"late_rate":0.0654,"median_delivery_days":13.9,"avg_promised_days":27.1,"median_distance_km":805.0,"freight_to_item_value":0.1832,"avg_review_score":4.11},{"customer_state":"MA","region":"Northeast","delivered_orders":717,"late_orders":125,"late_rate":0.1743,"median_delivery_days":19.2,"avg_promised_days":30.5,"median_distance_km":2197.0,"freight_to_item_value":0.2632,"avg_review_score":3.83},{"customer_state":"DF","region":"Center-West","delivered_orders":2080,"late_orders":118,"late_rate":0.0567,"median_delivery_days":11.4,"avg_promised_days":24.3,"median_distance_km":867.0,"freight_to_item_value":0.1684,"avg_review_score":4.13},{"customer_state":"PA","region":"North","delivered_orders":946,"late_orders":106,"late_rate":0.1121,"median_delivery_days":21.1,"avg_promised_days":37.2,"median_distance_km":2394.0,"freight_to_item_value":0.2152,"avg_review_score":3.91},{"customer_state":"AL","region":"Northeast","delivered_orders":397,"late_orders":85,"late_rate":0.2141,"median_delivery_days":22.3,"avg_promised_days":32.6,"median_distance_km":1915.0,"freight_to_item_value":0.1964,"avg_review_score":3.85},{"customer_state":"MS","region":"Center-West","delivered_orders":701,"late_orders":68,"late_rate":0.097,"median_delivery_days":13.9,"avg_promised_days":26.0,"median_distance_km":864.0,"freight_to_item_value":0.1641,"avg_review_score":4.16},{"customer_state":"PI","region":"Northeast","delivered_orders":476,"late_orders":66,"late_rate":0.1387,"median_delivery_days":16.3,"avg_promised_days":30.1,"median_distance_km":2052.0,"freight_to_item_value":0.2415,"avg_review_score":3.99},{"customer_state":"PB","region":"Northeast","delivered_orders":517,"late_orders":54,"late_rate":0.1044,"median_delivery_days":18.2,"avg_promised_days":33.0,"median_distance_km":2163.0,"freight_to_item_value":0.2243,"avg_review_score":4.08},{"customer_state":"MT","region":"Center-West","delivered_orders":886,"late_orders":53,"late_rate":0.0598,"median_delivery_days":16.1,"avg_promised_days":31.7,"median_distance_km":1333.0,"freight_to_item_value":0.1908,"avg_review_score":4.15},{"customer_state":"SE","region":"Northeast","delivered_orders":335,"late_orders":51,"late_rate":0.1522,"median_delivery_days":18.0,"avg_promised_days":30.8,"median_distance_km":1721.0,"freight_to_item_value":0.2424,"avg_review_score":3.91},{"customer_state":"RN","region":"Northeast","delivered_orders":474,"late_orders":44,"late_rate":0.0928,"median_delivery_days":16.1,"avg_promised_days":32.2,"median_distance_km":2264.0,"freight_to_item_value":0.2281,"avg_review_score":4.15},{"customer_state":"TO","region":"North","delivered_orders":274,"late_orders":27,"late_rate":0.0985,"median_delivery_days":15.9,"avg_promised_days":29.1,"median_distance_km":1481.0,"freight_to_item_value":0.2398,"avg_review_score":4.15},{"customer_state":"RO","region":"North","delivered_orders":243,"late_orders":7,"late_rate":0.0288,"median_delivery_days":17.6,"avg_promised_days":38.8,"median_distance_km":2280.0,"freight_to_item_value":0.247,"avg_review_score":4.17},{"customer_state":"RR","region":"North","delivered_orders":41,"late_orders":5,"late_rate":0.122,"median_delivery_days":25.0,"avg_promised_days":46.0,"median_distance_km":3303.0,"freight_to_item_value":0.2808,"avg_review_score":3.9},{"customer_state":"AM","region":"North","delivered_orders":145,"late_orders":4,"late_rate":0.0276,"median_delivery_days":25.9,"avg_promised_days":45.3,"median_distance_km":2693.0,"freight_to_item_value":0.2451,"avg_review_score":4.24},{"customer_state":"AC","region":"North","delivered_orders":80,"late_orders":3,"late_rate":0.0375,"median_delivery_days":18.4,"avg_promised_days":41.1,"median_distance_km":2713.0,"freight_to_item_value":0.2288,"avg_review_score":4.09},{"customer_state":"AP","region":"North","delivered_orders":67,"late_orders":2,"late_rate":0.0299,"median_delivery_days":24.3,"avg_promised_days":46.2,"median_distance_km":2663.0,"freight_to_item_value":0.2069,"avg_review_score":4.24}],"promise":[{"days_vs_promise":-40,"delivered_orders":64},{"days_vs_promise":-39,"delivered_orders":58},{"days_vs_promise":-38,"delivered_orders":96},{"days_vs_promise":-37,"delivered_orders":92},{"days_vs_promise":-36,"delivered_orders":168},{"days_vs_promise":-35,"delivered_orders":256},{"days_vs_promise":-34,"delivered_orders":247},{"days_vs_promise":-33,"delivered_orders":261},{"days_vs_promise":-32,"delivered_orders":277},{"days_vs_promise":-31,"delivered_orders":304},{"days_vs_promise":-30,"delivered_orders":377},{"days_vs_promise":-29,"delivered_orders":491},{"days_vs_promise":-28,"delivered_orders":753},{"days_vs_promise":-27,"delivered_orders":816},{"days_vs_promise":-26,"delivered_orders":793},{"days_vs_promise":-25,"delivered_orders":913},{"days_vs_promise":-24,"delivered_orders":1067},{"days_vs_promise":-23,"delivered_orders":1263},{"days_vs_promise":-22,"delivered_orders":1845},{"days_vs_promise":-21,"delivered_orders":2810},{"days_vs_promise":-20,"delivered_orders":2960},{"days_vs_promise":-19,"delivered_orders":2712},{"days_vs_promise":-18,"delivered_orders":3128},{"days_vs_promise":-17,"delivered_orders":3411},{"days_vs_promise":-16,"delivered_orders":3903},{"days_vs_promise":-15,"delivered_orders":5345},{"days_vs_promise":-14,"delivered_orders":7126},{"days_vs_promise":-13,"delivered_orders":5963},{"days_vs_promise":-12,"delivered_orders":4556},{"days_vs_promise":-11,"delivered_orders":4619},{"days_vs_promise":-10,"delivered_orders":4646},{"days_vs_promise":-9,"delivered_orders":4626},{"days_vs_promise":-8,"delivered_orders":4828},{"days_vs_promise":-7,"delivered_orders":4837},{"days_vs_promise":-6,"delivered_orders":3625},{"days_vs_promise":-5,"delivered_orders":2219},{"days_vs_promise":-4,"delivered_orders":1917},{"days_vs_promise":-3,"delivered_orders":1731},{"days_vs_promise":-2,"delivered_orders":1550},{"days_vs_promise":-1,"delivered_orders":1462},{"days_vs_promise":0,"delivered_orders":1292},{"days_vs_promise":1,"delivered_orders":825},{"days_vs_promise":2,"delivered_orders":545},{"days_vs_promise":3,"delivered_orders":500},{"days_vs_promise":4,"delivered_orders":453},{"days_vs_promise":5,"delivered_orders":447},{"days_vs_promise":6,"delivered_orders":419},{"days_vs_promise":7,"delivered_orders":483},{"days_vs_promise":8,"delivered_orders":336},{"days_vs_promise":9,"delivered_orders":227},{"days_vs_promise":10,"delivered_orders":207},{"days_vs_promise":11,"delivered_orders":181},{"days_vs_promise":12,"delivered_orders":160},{"days_vs_promise":13,"delivered_orders":196},{"days_vs_promise":14,"delivered_orders":171},{"days_vs_promise":15,"delivered_orders":159},{"days_vs_promise":16,"delivered_orders":98},{"days_vs_promise":17,"delivered_orders":89},{"days_vs_promise":18,"delivered_orders":77},{"days_vs_promise":19,"delivered_orders":77},{"days_vs_promise":20,"delivered_orders":89}],"cohorts":[{"cohort_month":"2017-01-01","cohort_customers":752,"months_since_first":1,"active_customers":3,"retention_rate":0.004},{"cohort_month":"2017-01-01","cohort_customers":752,"months_since_first":2,"active_customers":2,"retention_rate":0.0027},{"cohort_month":"2017-01-01","cohort_customers":752,"months_since_first":3,"active_customers":1,"retention_rate":0.0013},{"cohort_month":"2017-01-01","cohort_customers":752,"months_since_first":4,"active_customers":3,"retention_rate":0.004},{"cohort_month":"2017-01-01","cohort_customers":752,"months_since_first":5,"active_customers":1,"retention_rate":0.0013},{"cohort_month":"2017-01-01","cohort_customers":752,"months_since_first":6,"active_customers":3,"retention_rate":0.004},{"cohort_month":"2017-01-01","cohort_customers":752,"months_since_first":7,"active_customers":1,"retention_rate":0.0013},{"cohort_month":"2017-01-01","cohort_customers":752,"months_since_first":8,"active_customers":1,"retention_rate":0.0013},{"cohort_month":"2017-01-01","cohort_customers":752,"months_since_first":10,"active_customers":3,"retention_rate":0.004},{"cohort_month":"2017-01-01","cohort_customers":752,"months_since_first":11,"active_customers":1,"retention_rate":0.0013},{"cohort_month":"2017-01-01","cohort_customers":752,"months_since_first":12,"active_customers":5,"retention_rate":0.0066},{"cohort_month":"2017-02-01","cohort_customers":1690,"months_since_first":1,"active_customers":4,"retention_rate":0.0024},{"cohort_month":"2017-02-01","cohort_customers":1690,"months_since_first":2,"active_customers":5,"retention_rate":0.003},{"cohort_month":"2017-02-01","cohort_customers":1690,"months_since_first":3,"active_customers":2,"retention_rate":0.0012},{"cohort_month":"2017-02-01","cohort_customers":1690,"months_since_first":4,"active_customers":7,"retention_rate":0.0041},{"cohort_month":"2017-02-01","cohort_customers":1690,"months_since_first":5,"active_customers":2,"retention_rate":0.0012},{"cohort_month":"2017-02-01","cohort_customers":1690,"months_since_first":6,"active_customers":4,"retention_rate":0.0024},{"cohort_month":"2017-02-01","cohort_customers":1690,"months_since_first":7,"active_customers":3,"retention_rate":0.0018},{"cohort_month":"2017-02-01","cohort_customers":1690,"months_since_first":8,"active_customers":2,"retention_rate":0.0012},{"cohort_month":"2017-02-01","cohort_customers":1690,"months_since_first":9,"active_customers":3,"retention_rate":0.0018},{"cohort_month":"2017-02-01","cohort_customers":1690,"months_since_first":10,"active_customers":2,"retention_rate":0.0012},{"cohort_month":"2017-02-01","cohort_customers":1690,"months_since_first":11,"active_customers":5,"retention_rate":0.003},{"cohort_month":"2017-02-01","cohort_customers":1690,"months_since_first":12,"active_customers":2,"retention_rate":0.0012},{"cohort_month":"2017-03-01","cohort_customers":2571,"months_since_first":1,"active_customers":13,"retention_rate":0.0051},{"cohort_month":"2017-03-01","cohort_customers":2571,"months_since_first":2,"active_customers":9,"retention_rate":0.0035},{"cohort_month":"2017-03-01","cohort_customers":2571,"months_since_first":3,"active_customers":10,"retention_rate":0.0039},{"cohort_month":"2017-03-01","cohort_customers":2571,"months_since_first":4,"active_customers":9,"retention_rate":0.0035},{"cohort_month":"2017-03-01","cohort_customers":2571,"months_since_first":5,"active_customers":4,"retention_rate":0.0016},{"cohort_month":"2017-03-01","cohort_customers":2571,"months_since_first":6,"active_customers":4,"retention_rate":0.0016},{"cohort_month":"2017-03-01","cohort_customers":2571,"months_since_first":7,"active_customers":8,"retention_rate":0.0031},{"cohort_month":"2017-03-01","cohort_customers":2571,"months_since_first":8,"active_customers":9,"retention_rate":0.0035},{"cohort_month":"2017-03-01","cohort_customers":2571,"months_since_first":9,"active_customers":2,"retention_rate":0.0008},{"cohort_month":"2017-03-01","cohort_customers":2571,"months_since_first":10,"active_customers":10,"retention_rate":0.0039},{"cohort_month":"2017-03-01","cohort_customers":2571,"months_since_first":11,"active_customers":3,"retention_rate":0.0012},{"cohort_month":"2017-03-01","cohort_customers":2571,"months_since_first":12,"active_customers":6,"retention_rate":0.0023},{"cohort_month":"2017-04-01","cohort_customers":2325,"months_since_first":1,"active_customers":14,"retention_rate":0.006},{"cohort_month":"2017-04-01","cohort_customers":2325,"months_since_first":2,"active_customers":5,"retention_rate":0.0022},{"cohort_month":"2017-04-01","cohort_customers":2325,"months_since_first":3,"active_customers":4,"retention_rate":0.0017},{"cohort_month":"2017-04-01","cohort_customers":2325,"months_since_first":4,"active_customers":7,"retention_rate":0.003},{"cohort_month":"2017-04-01","cohort_customers":2325,"months_since_first":5,"active_customers":6,"retention_rate":0.0026},{"cohort_month":"2017-04-01","cohort_customers":2325,"months_since_first":6,"active_customers":8,"retention_rate":0.0034},{"cohort_month":"2017-04-01","cohort_customers":2325,"months_since_first":7,"active_customers":7,"retention_rate":0.003},{"cohort_month":"2017-04-01","cohort_customers":2325,"months_since_first":8,"active_customers":7,"retention_rate":0.003},{"cohort_month":"2017-04-01","cohort_customers":2325,"months_since_first":9,"active_customers":4,"retention_rate":0.0017},{"cohort_month":"2017-04-01","cohort_customers":2325,"months_since_first":10,"active_customers":6,"retention_rate":0.0026},{"cohort_month":"2017-04-01","cohort_customers":2325,"months_since_first":11,"active_customers":2,"retention_rate":0.0009},{"cohort_month":"2017-04-01","cohort_customers":2325,"months_since_first":12,"active_customers":2,"retention_rate":0.0009},{"cohort_month":"2017-05-01","cohort_customers":3541,"months_since_first":1,"active_customers":17,"retention_rate":0.0048},{"cohort_month":"2017-05-01","cohort_customers":3541,"months_since_first":2,"active_customers":17,"retention_rate":0.0048},{"cohort_month":"2017-05-01","cohort_customers":3541,"months_since_first":3,"active_customers":14,"retention_rate":0.004},{"cohort_month":"2017-05-01","cohort_customers":3541,"months_since_first":4,"active_customers":11,"retention_rate":0.0031},{"cohort_month":"2017-05-01","cohort_customers":3541,"months_since_first":5,"active_customers":12,"retention_rate":0.0034},{"cohort_month":"2017-05-01","cohort_customers":3541,"months_since_first":6,"active_customers":15,"retention_rate":0.0042},{"cohort_month":"2017-05-01","cohort_customers":3541,"months_since_first":7,"active_customers":5,"retention_rate":0.0014},{"cohort_month":"2017-05-01","cohort_customers":3541,"months_since_first":8,"active_customers":9,"retention_rate":0.0025},{"cohort_month":"2017-05-01","cohort_customers":3541,"months_since_first":9,"active_customers":9,"retention_rate":0.0025},{"cohort_month":"2017-05-01","cohort_customers":3541,"months_since_first":10,"active_customers":9,"retention_rate":0.0025},{"cohort_month":"2017-05-01","cohort_customers":3541,"months_since_first":11,"active_customers":12,"retention_rate":0.0034},{"cohort_month":"2017-05-01","cohort_customers":3541,"months_since_first":12,"active_customers":9,"retention_rate":0.0025},{"cohort_month":"2017-06-01","cohort_customers":3102,"months_since_first":1,"active_customers":14,"retention_rate":0.0045},{"cohort_month":"2017-06-01","cohort_customers":3102,"months_since_first":2,"active_customers":11,"retention_rate":0.0035},{"cohort_month":"2017-06-01","cohort_customers":3102,"months_since_first":3,"active_customers":12,"retention_rate":0.0039},{"cohort_month":"2017-06-01","cohort_customers":3102,"months_since_first":4,"active_customers":8,"retention_rate":0.0026},{"cohort_month":"2017-06-01","cohort_customers":3102,"months_since_first":5,"active_customers":12,"retention_rate":0.0039},{"cohort_month":"2017-06-01","cohort_customers":3102,"months_since_first":6,"active_customers":11,"retention_rate":0.0035},{"cohort_month":"2017-06-01","cohort_customers":3102,"months_since_first":7,"active_customers":7,"retention_rate":0.0023},{"cohort_month":"2017-06-01","cohort_customers":3102,"months_since_first":8,"active_customers":4,"retention_rate":0.0013},{"cohort_month":"2017-06-01","cohort_customers":3102,"months_since_first":9,"active_customers":7,"retention_rate":0.0023},{"cohort_month":"2017-06-01","cohort_customers":3102,"months_since_first":10,"active_customers":10,"retention_rate":0.0032},{"cohort_month":"2017-06-01","cohort_customers":3102,"months_since_first":11,"active_customers":10,"retention_rate":0.0032},{"cohort_month":"2017-06-01","cohort_customers":3102,"months_since_first":12,"active_customers":5,"retention_rate":0.0016},{"cohort_month":"2017-07-01","cohort_customers":3822,"months_since_first":1,"active_customers":20,"retention_rate":0.0052},{"cohort_month":"2017-07-01","cohort_customers":3822,"months_since_first":2,"active_customers":13,"retention_rate":0.0034},{"cohort_month":"2017-07-01","cohort_customers":3822,"months_since_first":3,"active_customers":9,"retention_rate":0.0024},{"cohort_month":"2017-07-01","cohort_customers":3822,"months_since_first":4,"active_customers":11,"retention_rate":0.0029},{"cohort_month":"2017-07-01","cohort_customers":3822,"months_since_first":5,"active_customers":8,"retention_rate":0.0021},{"cohort_month":"2017-07-01","cohort_customers":3822,"months_since_first":6,"active_customers":12,"retention_rate":0.0031},{"cohort_month":"2017-07-01","cohort_customers":3822,"months_since_first":7,"active_customers":4,"retention_rate":0.001},{"cohort_month":"2017-07-01","cohort_customers":3822,"months_since_first":8,"active_customers":7,"retention_rate":0.0018},{"cohort_month":"2017-07-01","cohort_customers":3822,"months_since_first":9,"active_customers":10,"retention_rate":0.0026},{"cohort_month":"2017-07-01","cohort_customers":3822,"months_since_first":10,"active_customers":8,"retention_rate":0.0021},{"cohort_month":"2017-07-01","cohort_customers":3822,"months_since_first":11,"active_customers":11,"retention_rate":0.0029},{"cohort_month":"2017-07-01","cohort_customers":3822,"months_since_first":12,"active_customers":5,"retention_rate":0.0013},{"cohort_month":"2017-08-01","cohort_customers":4130,"months_since_first":1,"active_customers":28,"retention_rate":0.0068},{"cohort_month":"2017-08-01","cohort_customers":4130,"months_since_first":2,"active_customers":14,"retention_rate":0.0034},{"cohort_month":"2017-08-01","cohort_customers":4130,"months_since_first":3,"active_customers":11,"retention_rate":0.0027},{"cohort_month":"2017-08-01","cohort_customers":4130,"months_since_first":4,"active_customers":15,"retention_rate":0.0036},{"cohort_month":"2017-08-01","cohort_customers":4130,"months_since_first":5,"active_customers":22,"retention_rate":0.0053},{"cohort_month":"2017-08-01","cohort_customers":4130,"months_since_first":6,"active_customers":12,"retention_rate":0.0029},{"cohort_month":"2017-08-01","cohort_customers":4130,"months_since_first":7,"active_customers":11,"retention_rate":0.0027},{"cohort_month":"2017-08-01","cohort_customers":4130,"months_since_first":8,"active_customers":6,"retention_rate":0.0015},{"cohort_month":"2017-08-01","cohort_customers":4130,"months_since_first":9,"active_customers":6,"retention_rate":0.0015},{"cohort_month":"2017-08-01","cohort_customers":4130,"months_since_first":10,"active_customers":10,"retention_rate":0.0024},{"cohort_month":"2017-08-01","cohort_customers":4130,"months_since_first":11,"active_customers":8,"retention_rate":0.0019},{"cohort_month":"2017-08-01","cohort_customers":4130,"months_since_first":12,"active_customers":5,"retention_rate":0.0012},{"cohort_month":"2017-09-01","cohort_customers":4075,"months_since_first":1,"active_customers":28,"retention_rate":0.0069},{"cohort_month":"2017-09-01","cohort_customers":4075,"months_since_first":2,"active_customers":22,"retention_rate":0.0054},{"cohort_month":"2017-09-01","cohort_customers":4075,"months_since_first":3,"active_customers":12,"retention_rate":0.0029},{"cohort_month":"2017-09-01","cohort_customers":4075,"months_since_first":4,"active_customers":18,"retention_rate":0.0044},{"cohort_month":"2017-09-01","cohort_customers":4075,"months_since_first":5,"active_customers":9,"retention_rate":0.0022},{"cohort_month":"2017-09-01","cohort_customers":4075,"months_since_first":6,"active_customers":9,"retention_rate":0.0022},{"cohort_month":"2017-09-01","cohort_customers":4075,"months_since_first":7,"active_customers":10,"retention_rate":0.0025},{"cohort_month":"2017-09-01","cohort_customers":4075,"months_since_first":8,"active_customers":12,"retention_rate":0.0029},{"cohort_month":"2017-09-01","cohort_customers":4075,"months_since_first":9,"active_customers":7,"retention_rate":0.0017},{"cohort_month":"2017-09-01","cohort_customers":4075,"months_since_first":10,"active_customers":11,"retention_rate":0.0027},{"cohort_month":"2017-09-01","cohort_customers":4075,"months_since_first":11,"active_customers":3,"retention_rate":0.0007},{"cohort_month":"2017-10-01","cohort_customers":4392,"months_since_first":1,"active_customers":31,"retention_rate":0.0071},{"cohort_month":"2017-10-01","cohort_customers":4392,"months_since_first":2,"active_customers":11,"retention_rate":0.0025},{"cohort_month":"2017-10-01","cohort_customers":4392,"months_since_first":3,"active_customers":4,"retention_rate":0.0009},{"cohort_month":"2017-10-01","cohort_customers":4392,"months_since_first":4,"active_customers":10,"retention_rate":0.0023},{"cohort_month":"2017-10-01","cohort_customers":4392,"months_since_first":5,"active_customers":9,"retention_rate":0.002},{"cohort_month":"2017-10-01","cohort_customers":4392,"months_since_first":6,"active_customers":9,"retention_rate":0.002},{"cohort_month":"2017-10-01","cohort_customers":4392,"months_since_first":7,"active_customers":16,"retention_rate":0.0036},{"cohort_month":"2017-10-01","cohort_customers":4392,"months_since_first":8,"active_customers":12,"retention_rate":0.0027},{"cohort_month":"2017-10-01","cohort_customers":4392,"months_since_first":9,"active_customers":9,"retention_rate":0.002},{"cohort_month":"2017-10-01","cohort_customers":4392,"months_since_first":10,"active_customers":9,"retention_rate":0.002},{"cohort_month":"2017-11-01","cohort_customers":7190,"months_since_first":1,"active_customers":40,"retention_rate":0.0056},{"cohort_month":"2017-11-01","cohort_customers":7190,"months_since_first":2,"active_customers":28,"retention_rate":0.0039},{"cohort_month":"2017-11-01","cohort_customers":7190,"months_since_first":3,"active_customers":12,"retention_rate":0.0017},{"cohort_month":"2017-11-01","cohort_customers":7190,"months_since_first":4,"active_customers":14,"retention_rate":0.0019},{"cohort_month":"2017-11-01","cohort_customers":7190,"months_since_first":5,"active_customers":13,"retention_rate":0.0018},{"cohort_month":"2017-11-01","cohort_customers":7190,"months_since_first":6,"active_customers":8,"retention_rate":0.0011},{"cohort_month":"2017-11-01","cohort_customers":7190,"months_since_first":7,"active_customers":14,"retention_rate":0.0019},{"cohort_month":"2017-11-01","cohort_customers":7190,"months_since_first":8,"active_customers":9,"retention_rate":0.0013},{"cohort_month":"2017-11-01","cohort_customers":7190,"months_since_first":9,"active_customers":4,"retention_rate":0.0006},{"cohort_month":"2017-12-01","cohort_customers":5439,"months_since_first":1,"active_customers":12,"retention_rate":0.0022},{"cohort_month":"2017-12-01","cohort_customers":5439,"months_since_first":2,"active_customers":15,"retention_rate":0.0028},{"cohort_month":"2017-12-01","cohort_customers":5439,"months_since_first":3,"active_customers":19,"retention_rate":0.0035},{"cohort_month":"2017-12-01","cohort_customers":5439,"months_since_first":4,"active_customers":14,"retention_rate":0.0026},{"cohort_month":"2017-12-01","cohort_customers":5439,"months_since_first":5,"active_customers":11,"retention_rate":0.002},{"cohort_month":"2017-12-01","cohort_customers":5439,"months_since_first":6,"active_customers":9,"retention_rate":0.0017},{"cohort_month":"2017-12-01","cohort_customers":5439,"months_since_first":7,"active_customers":2,"retention_rate":0.0004},{"cohort_month":"2017-12-01","cohort_customers":5439,"months_since_first":8,"active_customers":12,"retention_rate":0.0022},{"cohort_month":"2018-01-01","cohort_customers":6951,"months_since_first":1,"active_customers":23,"retention_rate":0.0033},{"cohort_month":"2018-01-01","cohort_customers":6951,"months_since_first":2,"active_customers":25,"retention_rate":0.0036},{"cohort_month":"2018-01-01","cohort_customers":6951,"months_since_first":3,"active_customers":20,"retention_rate":0.0029},{"cohort_month":"2018-01-01","cohort_customers":6951,"months_since_first":4,"active_customers":20,"retention_rate":0.0029},{"cohort_month":"2018-01-01","cohort_customers":6951,"months_since_first":5,"active_customers":11,"retention_rate":0.0016},{"cohort_month":"2018-01-01","cohort_customers":6951,"months_since_first":6,"active_customers":12,"retention_rate":0.0017},{"cohort_month":"2018-01-01","cohort_customers":6951,"months_since_first":7,"active_customers":16,"retention_rate":0.0023},{"cohort_month":"2018-02-01","cohort_customers":6357,"months_since_first":1,"active_customers":23,"retention_rate":0.0036},{"cohort_month":"2018-02-01","cohort_customers":6357,"months_since_first":2,"active_customers":25,"retention_rate":0.0039},{"cohort_month":"2018-02-01","cohort_customers":6357,"months_since_first":3,"active_customers":19,"retention_rate":0.003},{"cohort_month":"2018-02-01","cohort_customers":6357,"months_since_first":4,"active_customers":17,"retention_rate":0.0027},{"cohort_month":"2018-02-01","cohort_customers":6357,"months_since_first":5,"active_customers":14,"retention_rate":0.0022},{"cohort_month":"2018-02-01","cohort_customers":6357,"months_since_first":6,"active_customers":13,"retention_rate":0.002},{"cohort_month":"2018-03-01","cohort_customers":6931,"months_since_first":1,"active_customers":28,"retention_rate":0.004},{"cohort_month":"2018-03-01","cohort_customers":6931,"months_since_first":2,"active_customers":21,"retention_rate":0.003},{"cohort_month":"2018-03-01","cohort_customers":6931,"months_since_first":3,"active_customers":20,"retention_rate":0.0029},{"cohort_month":"2018-03-01","cohort_customers":6931,"months_since_first":4,"active_customers":9,"retention_rate":0.0013},{"cohort_month":"2018-03-01","cohort_customers":6931,"months_since_first":5,"active_customers":8,"retention_rate":0.0012},{"cohort_month":"2018-04-01","cohort_customers":6698,"months_since_first":1,"active_customers":39,"retention_rate":0.0058},{"cohort_month":"2018-04-01","cohort_customers":6698,"months_since_first":2,"active_customers":21,"retention_rate":0.0031},{"cohort_month":"2018-04-01","cohort_customers":6698,"months_since_first":3,"active_customers":16,"retention_rate":0.0024},{"cohort_month":"2018-04-01","cohort_customers":6698,"months_since_first":4,"active_customers":9,"retention_rate":0.0013},{"cohort_month":"2018-05-01","cohort_customers":6586,"months_since_first":1,"active_customers":34,"retention_rate":0.0052},{"cohort_month":"2018-05-01","cohort_customers":6586,"months_since_first":2,"active_customers":17,"retention_rate":0.0026},{"cohort_month":"2018-05-01","cohort_customers":6586,"months_since_first":3,"active_customers":13,"retention_rate":0.002},{"cohort_month":"2018-06-01","cohort_customers":5920,"months_since_first":1,"active_customers":25,"retention_rate":0.0042},{"cohort_month":"2018-06-01","cohort_customers":5920,"months_since_first":2,"active_customers":16,"retention_rate":0.0027},{"cohort_month":"2018-07-01","cohort_customers":6016,"months_since_first":1,"active_customers":31,"retention_rate":0.0052}],"sellers":[{"gmv_decile":1,"sellers":305,"gmv_brl":9099258.0,"share_of_gmv":0.6743,"share_of_negative_reviews":0.6208},{"gmv_decile":2,"sellers":305,"gmv_brl":2039641.0,"share_of_gmv":0.1511,"share_of_negative_reviews":0.1559},{"gmv_decile":3,"sellers":305,"gmv_brl":1034082.0,"share_of_gmv":0.0766,"share_of_negative_reviews":0.0956},{"gmv_decile":4,"sellers":306,"gmv_brl":554981.0,"share_of_gmv":0.0411,"share_of_negative_reviews":0.0445},{"gmv_decile":5,"sellers":305,"gmv_brl":328358.0,"share_of_gmv":0.0243,"share_of_negative_reviews":0.0279},{"gmv_decile":6,"sellers":305,"gmv_brl":202524.0,"share_of_gmv":0.015,"share_of_negative_reviews":0.0206},{"gmv_decile":7,"sellers":306,"gmv_brl":118186.0,"share_of_gmv":0.0088,"share_of_negative_reviews":0.0135},{"gmv_decile":8,"sellers":305,"gmv_brl":67351.0,"share_of_gmv":0.005,"share_of_negative_reviews":0.0092},{"gmv_decile":9,"sellers":305,"gmv_brl":36337.0,"share_of_gmv":0.0027,"share_of_negative_reviews":0.0067},{"gmv_decile":10,"sellers":306,"gmv_brl":13682.0,"share_of_gmv":0.001,"share_of_negative_reviews":0.0054}],"problemSellers":[{"seller_group":"Problem sellers","sellers":28,"orders":2285.0,"gmv_brl":313261.0,"share_of_gmv":0.0232,"negative_reviews":804.0,"share_of_negative_reviews":0.0595,"negative_reviews_per_delivered_order":0.3733,"avg_missed_ship_deadline_rate":0.3131,"avg_late_rate":0.1607},{"seller_group":"All other sellers","sellers":3025,"orders":97257.0,"gmv_brl":13181140.0,"share_of_gmv":0.9768,"negative_reviews":12715.0,"share_of_negative_reviews":0.9405,"negative_reviews_per_delivered_order":0.1348,"avg_missed_ship_deadline_rate":0.1187,"avg_late_rate":0.0693}],"categories":[{"category":"health_beauty","orders":8723,"gmv_brl":1251827.0,"avg_order_value_brl":164.3,"avg_freight_to_item_value":0.2798,"late_rate":0.0754,"avg_review_score":4.2,"negative_review_rate":0.1229,"gmv_growth_jan_aug_2018_vs_2017":2.1124},{"category":"watches_gifts","orders":5582,"gmv_brl":1195800.0,"avg_order_value_brl":232.2,"avg_freight_to_item_value":0.1645,"late_rate":0.0742,"avg_review_score":4.08,"negative_review_rate":0.149,"gmv_growth_jan_aug_2018_vs_2017":2.4468},{"category":"bed_bath_table","orders":9306,"gmv_brl":1036174.0,"avg_order_value_brl":133.35,"avg_freight_to_item_value":0.2724,"late_rate":0.0748,"avg_review_score":3.98,"negative_review_rate":0.1647,"gmv_growth_jan_aug_2018_vs_2017":1.0816},{"category":"sports_leisure","orders":7619,"gmv_brl":977402.0,"avg_order_value_brl":150.39,"avg_freight_to_item_value":0.2834,"late_rate":0.0661,"avg_review_score":4.19,"negative_review_rate":0.1241,"gmv_growth_jan_aug_2018_vs_2017":1.3654},{"category":"computers_accessories","orders":6617,"gmv_brl":902642.0,"avg_order_value_brl":158.53,"avg_freight_to_item_value":0.2981,"late_rate":0.064,"avg_review_score":4.04,"negative_review_rate":0.1561,"gmv_growth_jan_aug_2018_vs_2017":1.2827},{"category":"furniture_decor","orders":6255,"gmv_brl":719490.0,"avg_order_value_brl":142.29,"avg_freight_to_item_value":0.3254,"late_rate":0.073,"avg_review_score":4.04,"negative_review_rate":0.1585,"gmv_growth_jan_aug_2018_vs_2017":1.1161},{"category":"housewares","orders":5775,"gmv_brl":625236.0,"avg_order_value_brl":133.49,"avg_freight_to_item_value":0.375,"late_rate":0.0543,"avg_review_score":4.17,"negative_review_rate":0.1248,"gmv_growth_jan_aug_2018_vs_2017":2.0305},{"category":"cool_stuff","orders":3580,"gmv_brl":619894.0,"avg_order_value_brl":196.43,"avg_freight_to_item_value":0.2073,"late_rate":0.0593,"avg_review_score":4.19,"negative_review_rate":0.1186,"gmv_growth_jan_aug_2018_vs_2017":0.0844},{"category":"auto","orders":3846,"gmv_brl":585575.0,"avg_order_value_brl":176.11,"avg_freight_to_item_value":0.3221,"late_rate":0.0735,"avg_review_score":4.11,"negative_review_rate":0.1385,"gmv_growth_jan_aug_2018_vs_2017":1.6963},{"category":"garden_tools","orders":3451,"gmv_brl":476980.0,"avg_order_value_brl":166.49,"avg_freight_to_item_value":0.3261,"late_rate":0.0663,"avg_review_score":4.16,"negative_review_rate":0.1268,"gmv_growth_jan_aug_2018_vs_2017":0.4837},{"category":"toys","orders":3817,"gmv_brl":476450.0,"avg_order_value_brl":145.16,"avg_freight_to_item_value":0.2636,"late_rate":0.0645,"avg_review_score":4.21,"negative_review_rate":0.121,"gmv_growth_jan_aug_2018_vs_2017":0.4251},{"category":"baby","orders":2811,"gmv_brl":409631.0,"avg_order_value_brl":170.0,"avg_freight_to_item_value":0.2862,"late_rate":0.0814,"avg_review_score":4.07,"negative_review_rate":0.1511,"gmv_growth_jan_aug_2018_vs_2017":2.627},{"category":"perfumery","orders":3103,"gmv_brl":390990.0,"avg_order_value_brl":143.17,"avg_freight_to_item_value":0.2584,"late_rate":0.0664,"avg_review_score":4.22,"negative_review_rate":0.1288,"gmv_growth_jan_aug_2018_vs_2017":0.4276},{"category":"telephony","orders":4155,"gmv_brl":321658.0,"avg_order_value_brl":94.42,"avg_freight_to_item_value":0.5067,"late_rate":0.0716,"avg_review_score":4.02,"negative_review_rate":0.1508,"gmv_growth_jan_aug_2018_vs_2017":1.9565},{"category":"office_furniture","orders":1263,"gmv_brl":273250.0,"avg_order_value_brl":270.42,"avg_freight_to_item_value":0.2644,"late_rate":0.0811,"avg_review_score":3.63,"negative_review_rate":0.2241,"gmv_growth_jan_aug_2018_vs_2017":0.8731}]};
+const M = DATA.metrics, K = M.kpis, I = M.impact, R = M.model_late_delivery_negative_review, C = M.model_late_first_delivery_return;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const ONTIME = css('--ontime'), SOFT = css('--ontime-soft'), LATE = css('--late');
+const NS = 'http://www.w3.org/2000/svg';
+
+/* ---------- formatting ---------- */
+const nf = new Intl.NumberFormat('en-US');
+const fmt = {
+  int: v => nf.format(Math.round(v)),
+  pct: (v, d = 0) => (v * 100).toFixed(d) + '%',
+  brlM: v => 'R$' + (v / 1e6).toFixed(1) + 'M',
+  brlK: v => 'R$' + nf.format(Math.round(v / 1000)) + 'k',
+  brl: v => 'R$' + nf.format(Math.round(v)),
+  month: s => new Date(s).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }),
+  monthShort: s => new Date(s).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }),
+};
+
+/* ---------- tooltip ---------- */
+const tip = document.getElementById('tip');
+function showTip(e, html) {
+  tip.innerHTML = html; tip.style.opacity = 1;
+  const pad = 14, r = tip.getBoundingClientRect();
+  let x = e.clientX + pad, y = e.clientY + pad;
+  if (x + r.width > innerWidth - 8) x = e.clientX - r.width - pad;
+  if (y + r.height > innerHeight - 8) y = e.clientY - r.height - pad;
+  tip.style.left = x + 'px'; tip.style.top = y + 'px';
+}
+function hideTip() { tip.style.opacity = 0; }
+
+/* ---------- svg helpers ---------- */
+function el(tag, attrs = {}, parent) {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(n);
+  return n;
+}
+function txt(parent, x, y, s, attrs = {}) { const t = el('text', { x, y, ...attrs }, parent); t.textContent = s; return t; }
+// clean axis: step of 1, 2, 2.5 or 5 x 10^k, at most 5 steps; returns {max, ticks}
+function nice(v) {
+  const p = Math.pow(10, Math.floor(Math.log10(v / 5)));
+  const step = [1, 2, 2.5, 5, 10].map(k => k * p).find(s => v / s <= 5);
+  const ticks = Math.ceil(v / step - 1e-9);
+  return { max: ticks * step, ticks };
+}
+function frame(host, h, m) {
+  host.innerHTML = '';
+  const w = host.clientWidth || 700;
+  const svg = el('svg', { viewBox: `0 0 ${w} ${h}`, height: h, role: 'img' }, host);
+  return { svg, w, h, iw: w - m.l - m.r, ih: h - m.t - m.b, g: el('g', { transform: `translate(${m.l},${m.t})` }, svg) };
+}
+function yGrid(g, iw, ih, max, ticks, f) {
+  const gg = el('g', { class: 'grid' }, g);
+  for (let i = 0; i <= ticks; i++) {
+    const v = max * i / ticks, y = ih - ih * i / ticks;
+    el('line', { x1: 0, x2: iw, y1: y, y2: y }, gg);
+    txt(g, -8, y + 4, f(v), { 'text-anchor': 'end' });
+  }
+}
+// rounded top on a bar, square at the baseline
+function barPath(x, y, w, h, r = 3) {
+  if (h <= 0) return '';
+  r = Math.min(r, w / 2, h);
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+}
+function hoverGroup(svg, g, marks, hits, tipFn) {
+  hits.forEach((hit, i) => {
+    hit.addEventListener('mousemove', e => { svg.classList.add('dim'); marks[i].forEach(m => m.classList.add('on')); showTip(e, tipFn(i)); });
+    hit.addEventListener('mouseleave', () => { svg.classList.remove('dim'); marks[i].forEach(m => m.classList.remove('on')); hideTip(); });
+  });
+}
+
+/* ---------- chart: vertical bars ---------- */
+function columns(host, rows, { value, label, color, f, tipFn, h = 260, labelEvery = 1, showValues = false, max }) {
+  const m = { t: 16, r: 8, b: 40, l: 56 };
+  const { svg, iw, ih, g } = frame(host, h, m);
+  const sc = max ? { max, ticks: 4 } : nice(Math.max(...rows.map(value)));
+  max = sc.max;
+  yGrid(g, iw, ih, max, sc.ticks, f);
+  const step = iw / rows.length, bw = Math.max(2, step * 0.72);
+  const marks = [], hits = [];
+  rows.forEach((d, i) => {
+    const v = value(d), bh = ih * v / max, x = i * step + (step - bw) / 2;
+    const p = el('path', { d: barPath(x, ih - bh, bw, bh), fill: color(d, i), class: 'mark' }, g);
+    marks.push([p]);
+    if (showValues) txt(g, x + bw / 2, ih - bh - 6, showValues(d), { class: 'val', 'text-anchor': 'middle' });
+    if (i % labelEvery === 0) {
+      const lab = label(d, i);
+      [].concat(lab).forEach((s, k) => txt(g, x + bw / 2, ih + 16 + k * 13, s, { 'text-anchor': 'middle' }));
+    }
+    hits.push(el('rect', { x: i * step, y: 0, width: step, height: ih, class: 'hit' }, g));
+  });
+  el('line', { x1: 0, x2: iw, y1: ih, y2: ih, class: 'base' }, g);
+  hoverGroup(svg, g, marks, hits, tipFn);
+}
+
+/* ---------- chart: grouped columns (two series) ---------- */
+function grouped(host, rows, { a, b, colors, label, f, tipFn, h = 260 }) {
+  const m = { t: 16, r: 8, b: 40, l: 48 };
+  const { svg, iw, ih, g } = frame(host, h, m);
+  const sc = nice(Math.max(...rows.map(d => Math.max(a(d), b(d))))), max = sc.max;
+  yGrid(g, iw, ih, max, sc.ticks, f);
+  const step = iw / rows.length, bw = step * 0.34, gap = 2;
+  const marks = [], hits = [];
+  rows.forEach((d, i) => {
+    const x0 = i * step + (step - 2 * bw - gap) / 2;
+    const p1 = el('path', { d: barPath(x0, ih - ih * a(d) / max, bw, ih * a(d) / max), fill: colors[0], class: 'mark' }, g);
+    const p2 = el('path', { d: barPath(x0 + bw + gap, ih - ih * b(d) / max, bw, ih * b(d) / max), fill: colors[1], class: 'mark' }, g);
+    marks.push([p1, p2]);
+    txt(g, i * step + step / 2, ih + 16, label(d, i), { 'text-anchor': 'middle' });
+    hits.push(el('rect', { x: i * step, y: 0, width: step, height: ih, class: 'hit' }, g));
+  });
+  el('line', { x1: 0, x2: iw, y1: ih, y2: ih, class: 'base' }, g);
+  hoverGroup(svg, g, marks, hits, tipFn);
+}
+
+/* ---------- chart: line with crosshair ---------- */
+function line(host, rows, { value, color, f, min, max, h = 150, tipFn, labels = true, annotate = [] }) {
+  const m = { t: 14, r: 12, b: labels ? 30 : 10, l: 56 };
+  const { svg, iw, ih, g } = frame(host, h, m);
+  const gg = el('g', { class: 'grid' }, g);
+  for (let i = 0; i <= 4; i++) {
+    const v = min + (max - min) * i / 4, y = ih - ih * i / 4;
+    el('line', { x1: 0, x2: iw, y1: y, y2: y }, gg);
+    txt(g, -8, y + 4, f(v), { 'text-anchor': 'end' });
+  }
+  const x = i => rows.length === 1 ? iw / 2 : i * iw / (rows.length - 1);
+  const y = v => ih - ih * (v - min) / (max - min);
+  el('path', { d: rows.map((d, i) => (i ? 'L' : 'M') + x(i) + ',' + y(value(d))).join(''), fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);
+  rows.forEach((d, i) => {
+    el('circle', { cx: x(i), cy: y(value(d)), r: 3, fill: color }, g);
+    if (labels && i % 2 === 0) txt(g, x(i), ih + 18, fmt.monthShort(d.purchase_month) + (new Date(d.purchase_month).getUTCMonth() === 0 ? ' ' + new Date(d.purchase_month).getUTCFullYear() : ''), { 'text-anchor': 'middle' });
+    if (annotate.includes(i)) txt(g, x(i), y(value(d)) - 9, f(value(d)), { class: 'val', 'text-anchor': 'middle' });
+  });
+  const cross = el('line', { y1: 0, y2: ih, stroke: css('--line-strong'), opacity: 0 }, g);
+  const hit = el('rect', { x: 0, y: 0, width: iw, height: ih, class: 'hit' }, g);
+  hit.addEventListener('mousemove', e => {
+    const r = hit.getBoundingClientRect();
+    const i = Math.max(0, Math.min(rows.length - 1, Math.round((e.clientX - r.left) / r.width * (rows.length - 1))));
+    cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('opacity', 1);
+    showTip(e, tipFn(rows[i]));
+  });
+  hit.addEventListener('mouseleave', () => { cross.setAttribute('opacity', 0); hideTip(); });
+}
+
+/* ---------- chart: horizontal bars ---------- */
+function hbars(host, rows, { value, label, color, f, tipFn, avg, note }) {
+  const rowH = 24, m = { t: 6, r: 150, b: 24, l: 40 };
+  const { svg, iw, ih, g } = frame(host, rows.length * rowH + m.t + m.b, m);
+  const sc = nice(Math.max(...rows.map(value))), max = sc.max;
+  const gg = el('g', { class: 'grid' }, g);
+  for (let i = 0; i <= sc.ticks; i++) {
+    const x = iw * i / sc.ticks;
+    el('line', { x1: x, x2: x, y1: 0, y2: ih }, gg);
+    txt(g, x, ih + 16, f(max * i / sc.ticks), { 'text-anchor': 'middle' });
+  }
+  const marks = [], hits = [];
+  rows.forEach((d, i) => {
+    const y = i * rowH + 4, w = iw * value(d) / max;
+    const r = el('rect', { x: 0, y, width: Math.max(1, w), height: rowH - 8, rx: 2, fill: color(d), class: 'mark' }, g);
+    marks.push([r]);
+    txt(g, -8, y + rowH / 2, label(d), { 'text-anchor': 'end' });
+    txt(g, w + 6, y + rowH / 2, note(d), { class: 'val' });
+    hits.push(el('rect', { x: -m.l, y: i * rowH, width: iw + m.l + m.r, height: rowH, class: 'hit' }, g));
+  });
+  if (avg != null) {
+    const ax = iw * avg / max;
+    el('line', { x1: ax, x2: ax, y1: -4, y2: ih, stroke: css('--ink-2'), 'stroke-dasharray': '3 3' }, g);
+  }
+  hoverGroup(svg, g, marks, hits, i => tipFn(rows[i]));
+}
+
+/* ---------- chart: one stacked 100% bar ---------- */
+function stack(host, parts) {
+  const m = { t: 4, r: 0, b: 4, l: 0 };
+  const { svg, iw, g } = frame(host, 76, m);
+  let x = 0;
+  const marks = [], hits = [];
+  parts.forEach((p, i) => {
+    const w = iw * p.share;
+    const r = el('rect', { x: x + (i ? 1 : 0), y: 0, width: w - (i ? 1 : 0), height: 68, rx: 3, fill: p.color, class: 'mark' }, g);
+    marks.push([r]);
+    txt(g, x + 14, 30, fmt.pct(p.share), { class: 'val', style: 'fill:#fff;font-size:16px' });
+    txt(g, x + 14, 50, p.label, { style: 'fill:#fff;font-size:12.5px' });
+    hits.push(el('rect', { x, y: 0, width: w, height: 68, class: 'hit' }, g));
+    x += w;
+  });
+  hoverGroup(svg, g, marks, hits, i => parts[i].tip);
+}
+
+/* ---------- chart: heatmap ---------- */
+function heatmap(host, cohorts) {
+  const months = [...new Set(cohorts.map(d => d.cohort_month))].filter(c => c <= '2018-02-01').sort();
+  const cols = 12, cellH = 22, m = { t: 6, r: 8, b: 34, l: 70 };
+  const { svg, iw, ih, g } = frame(host, months.length * cellH + m.t + m.b, m);
+  const cw = iw / cols, max = 0.007;
+  const ramp = ['#f1f6fd', '#cce3fd', '#9dc8f7', '#519ced', '#257de0', '#1757ac'];
+  const color = v => ramp[Math.min(ramp.length - 1, Math.floor(v / max * ramp.length))];
+  const lookup = new Map(cohorts.map(d => [d.cohort_month + '|' + d.months_since_first, d]));
+  months.forEach((cm, r) => {
+    txt(g, -8, r * cellH + cellH / 2 + 4, fmt.month(cm), { 'text-anchor': 'end' });
+    for (let c = 1; c <= cols; c++) {
+      const monthsAvailable = (2018 - +cm.slice(0, 4)) * 12 + (7 - (+cm.slice(5, 7) - 1));
+      if (c > monthsAvailable) continue;
+      const d = lookup.get(cm + '|' + c);
+      const v = d ? d.retention_rate : 0;
+      const rect = el('rect', { x: (c - 1) * cw + 1, y: r * cellH + 1, width: cw - 2, height: cellH - 2, rx: 2, fill: color(v) }, g);
+      rect.addEventListener('mousemove', e => showTip(e, `<b>${fmt.month(cm)} cohort</b><br>Month ${c}: <span class="num">${fmt.pct(v, 2)}</span> ordered again<br><span class="num">${d ? fmt.int(d.active_customers) : 0}</span> of <span class="num">${fmt.int(d ? d.cohort_customers : 0)}</span> customers`));
+      rect.addEventListener('mouseleave', hideTip);
+    }
+  });
+  for (let c = 1; c <= cols; c++) txt(g, (c - 0.5) * cw, ih + 16, c, { 'text-anchor': 'middle' });
+  txt(g, iw / 2, ih + 30, 'Months after first purchase', { 'text-anchor': 'middle' });
+}
+
+/* ---------- page text ---------- */
+function render() {
+  const monthly = DATA.monthly;
+  const root = Object.fromEntries(DATA.rootCause.map(d => [d.seller_handover, d]));
+  const onTime = root['Seller on time'], missed = root['Seller missed ship deadline'];
+  const sp = DATA.states.find(s => s.customer_state === 'SP');
+  const gmv = (a, b) => monthly.filter(d => d.purchase_month >= a && d.purchase_month < b).reduce((s, d) => s + d.gmv_brl, 0);
+  const growth = gmv('2018-01', '2018-09') / gmv('2017-01', '2017-09') - 1;
+  const corr = (() => {
+    const xs = monthly.map(d => d.late_delivery_rate), ys = monthly.map(d => d.avg_review_score);
+    const mx = xs.reduce((a, b) => a + b) / xs.length, my = ys.reduce((a, b) => a + b) / ys.length;
+    let n = 0, dx = 0, dy = 0;
+    xs.forEach((x, i) => { n += (x - mx) * (ys[i] - my); dx += (x - mx) ** 2; dy += (ys[i] - my) ** 2; });
+    return n / Math.sqrt(dx * dy);
+  })();
+  const early = K.early_delivery_rate;
+  const top = DATA.sellers[0];
+  const ret = M.retention;
+
+  document.getElementById('period').textContent = 'January 2017 – August 2018';
+  document.getElementById('headline').textContent =
+    `Late deliveries cause about ${fmt.pct(I.share_of_negative_reviews_caused_by_lateness)} of Olist's bad reviews, and ${fmt.pct(I.share_late_with_seller_on_time)} of late orders leave the seller on time`;
+  document.getElementById('lede').textContent =
+    `${fmt.int(K.orders)} orders show that the date promised at checkout decides the review. A late order is ${(R.negative_rate_late / R.negative_rate_on_time).toFixed(1)} times as likely to get 1–2 stars. Meanwhile only ${fmt.pct(ret.ever_returned_rate, 1)} of customers ever order again.`;
+
+  const kpis = [
+    ['Orders', fmt.int(K.orders)],
+    ['GMV', fmt.brlM(K.gmv_brl)],
+    ['Average order', fmt.brl(K.avg_order_value_brl)],
+    ['Delivered late', fmt.pct(K.late_delivery_rate, 1), 'late'],
+    ['Average review', K.avg_review_score.toFixed(2) + ' / 5'],
+    ['Customers who return', fmt.pct(ret.ever_returned_rate, 1), 'late'],
+  ];
+  document.getElementById('kpis').innerHTML = kpis.map(([l, v, c]) =>
+    `<div class="kpi"><div class="label">${l}</div><div class="value ${c || ''}">${v}</div></div>`).join('');
+
+  document.getElementById('growth-text').innerHTML =
+    `GMV for January–August 2018 was <strong>${fmt.pct(growth)} higher</strong> than a year earlier. Black Friday in November 2017 was the largest month (${fmt.brlM(Math.max(...monthly.map(d => d.gmv_brl)))}), and the average order stayed close to ${fmt.brl(K.avg_order_value_brl)} throughout. Growth came from more customers, not bigger baskets.`;
+
+  document.getElementById('delay-text').innerHTML =
+    `Orders that arrive early or on the promised day get 1–2 stars about <strong>${fmt.pct(R.negative_rate_on_time)}</strong> of the time. Late orders: <strong>${fmt.pct(R.negative_rate_late)}</strong>. After controlling for order size, freight, distance, category, state and month, being late still adds <strong>${R.marginal_effect_pp.toFixed(0)} percentage points</strong> to the chance of a bad review.</p><p>In the last 12 months that is about <strong>${fmt.int(I.negative_reviews_caused_by_lateness_last_12m)} bad reviews</strong>, ${fmt.pct(I.share_of_negative_reviews_caused_by_lateness)} of all of them, caused by ${fmt.int(I.late_orders_last_12m)} late orders.`;
+  document.getElementById('model-table').innerHTML = [
+    ['Odds ratio, late vs on time', `${R.odds_ratio.toFixed(1)} <span style="color:var(--ink-3)">(${R.odds_ratio_ci_low.toFixed(1)}–${R.odds_ratio_ci_high.toFixed(1)})</span>`],
+    ['Effect on bad-review probability', `+${R.marginal_effect_pp.toFixed(1)} pp`],
+    ['Orders in model', fmt.int(R.n_orders)],
+    ['p-value', R.p_value < 0.001 ? '< 0.001' : R.p_value.toFixed(3)],
+  ].map(([k, v]) => `<tr><td>${k}</td><td class="num">${v}</td></tr>`).join('');
+  document.getElementById('corr-note').textContent =
+    `Correlation between monthly late rate and average review: r = ${corr.toFixed(2)}. The two spikes are Black Friday (November 2017) and February–March 2018.`;
+
+  document.getElementById('root-text').innerHTML =
+    `When a seller misses its shipping deadline, ${fmt.pct(missed.late_rate)} of those orders arrive late. But sellers ship on time ten times as often, so <strong>${fmt.pct(onTime.share_of_all_late_orders)} of all late orders</strong> were handed to the carrier on time. The delay happens in transit.</p><p>Geography confirms it. Rio de Janeiro has ${fmt.pct(I.rj_share_of_deliveries)} of deliveries but <strong>${fmt.pct(I.rj_share_of_late_orders)} of late ones</strong> (late rate ${fmt.pct(I.rj_late_rate, 1)} versus ${fmt.pct(sp.late_rate, 1)} in São Paulo). Every Northeast state is late two to five times as often as São Paulo.`;
+
+  const med = K.median_delivery_days;
+  document.getElementById('promise-text').innerHTML =
+    `Checkout promises ${K.avg_promised_days.toFixed(0)} days on average. The median order arrives in <strong>${med.toFixed(0)} days</strong>, and <strong>${fmt.pct(early)}</strong> arrive before the promised date.</p><p>A padded promise protects reviews, but a shopper comparing a 24-day promise with a competitor's 10-day promise may not buy at all. This data has no checkout or conversion data, so the right next step is an A/B test of a tighter promise in São Paulo, where deliveries are most reliable.`;
+
+  document.getElementById('retention-text').innerHTML =
+    `Only <strong>${fmt.pct(ret.ever_returned_rate, 1)}</strong> of ${fmt.int(ret.customers)} customers ever placed a second order on a different day, and in no month after the first purchase does more than 1% of a cohort come back.</p><p>A late first delivery lowers the 180-day return rate from ${fmt.pct(C.return_rate_on_time, 1)} to ${fmt.pct(C.return_rate_late, 1)}, but after controls the effect is not statistically significant (odds ratio ${C.adjusted_odds_ratio.toFixed(2)}, 95% CI ${C.adjusted_odds_ratio_ci_low.toFixed(2)}–${C.adjusted_odds_ratio_ci_high.toFixed(2)}). <strong>Fixing delivery will fix reviews; it will not fix retention on its own.</strong> Each extra percentage point of returning customers is worth about ${fmt.brlK(I.gmv_per_1pp_more_returning_customers_brl)} of GMV a year.`;
+
+  document.getElementById('seller-text').innerHTML =
+    `The top 10% of sellers (${fmt.int(top.sellers)}) make <strong>${fmt.pct(top.share_of_gmv)} of GMV</strong> and receive a slightly smaller share of bad reviews. At the other end, ${I.problem_sellers} sellers with at least 30 orders and twice the average bad-review rate account for ${fmt.pct(I.problem_sellers_share_of_gmv, 1)} of GMV but <strong>${fmt.pct(I.problem_sellers_share_of_negative_reviews, 1)} of bad reviews</strong>.`;
+
+  const recs = [
+    ['Renegotiate carrier service in Rio de Janeiro and the Northeast', `${fmt.pct(onTime.share_of_all_late_orders)} of late orders leave the seller on time. Start with RJ, BA, CE and MA, add a carrier on-time SLA and route late-prone zip codes to a second carrier.`, `about ${fmt.int(I.negative_reviews_avoided_if_late_rate_halved)} fewer bad reviews a year`, 'if the late rate is halved'],
+    ['Plan logistics capacity for peaks', `Late rate reached 12% in November 2017 (Black Friday) and 19% in March 2018, against ${fmt.pct(I.late_rate_outside_peak_months_last_12m, 1)} in the other months. Add carrier capacity and earlier seller cut-offs before known peaks.`, `${fmt.pct(I.peak_months_share_of_late_orders_last_12m)} of late orders`, 'came from 3 peak months'],
+    ['Test a tighter delivery promise', `${fmt.pct(early)} of orders arrive early. Run an A/B test with a shorter promise in São Paulo and measure conversion and late rate together.`, 'conversion upside, unmeasured', 'needs checkout data'],
+    ['Build a retention program; delivery alone will not do it', `Only ${fmt.pct(ret.ever_returned_rate, 1)} of customers return. Test a post-delivery coupon and category-based reminders around day ${ret.median_days_to_return.toFixed(0)} (median time to return).`, `${fmt.brlK(I.gmv_per_1pp_more_returning_customers_brl)} GMV a year`, 'per extra 1 pp of returning customers'],
+    ['Put problem sellers on an improvement plan', `${I.problem_sellers} sellers produce ${fmt.pct(I.problem_sellers_share_of_negative_reviews, 1)} of bad reviews with ${fmt.pct(I.problem_sellers_share_of_gmv, 1)} of GMV. Enforce ship-by deadlines and lower their ranking until they recover.`, `${fmt.pct(I.problem_sellers_share_of_negative_reviews, 1)} of bad reviews`, 'at stake'],
+  ];
+  document.getElementById('recs').innerHTML = recs.map(([h, p, a, b]) =>
+    `<li><div><h3>${h}</h3><p>${p}</p></div><div class="impact">${a}<span>${b}</span></div></li>`).join('');
+}
+
+/* ---------- charts ---------- */
+let monthlyMeasure = 'gmv_brl', stateSort = 'late_rate';
+function drawCharts() {
+  const monthly = DATA.monthly;
+  const mf = { gmv_brl: [fmt.brlK, 'GMV by month'], orders: [fmt.int, 'Orders by month'], avg_order_value_brl: [fmt.brl, 'Average order value by month'] }[monthlyMeasure];
+  document.getElementById('monthly-title').textContent = mf[1];
+  columns(document.getElementById('ch-monthly'), monthly, {
+    value: d => d[monthlyMeasure],
+    label: (d, i) => i % 2 ? [] : [fmt.monthShort(d.purchase_month), new Date(d.purchase_month).getUTCMonth() === 0 || i === 0 ? String(new Date(d.purchase_month).getUTCFullYear()) : ''],
+    color: d => d.purchase_month.startsWith('2017-11') ? LATE : ONTIME,
+    f: mf[0],
+    tipFn: i => { const d = monthly[i]; return `<b>${fmt.month(d.purchase_month)}</b><br>GMV <span class="num">${fmt.brl(d.gmv_brl)}</span><br>Orders <span class="num">${fmt.int(d.orders)}</span><br>Avg order <span class="num">${fmt.brl(d.avg_order_value_brl)}</span>`; },
+  });
+
+  const delay = DATA.delay;
+  columns(document.getElementById('ch-delay'), delay, {
+    value: d => d.negative_review_rate, max: 1,
+    label: d => { const s = d.delivery_vs_promise.split('. ')[1]; return s === 'On the promised day' ? ['On the', 'promised day'] : [s.replace(/ days (early|late)/, ''), 'days ' + (s.includes('early') ? 'early' : 'late')]; },
+    color: d => d.delivery_vs_promise.includes('late') ? LATE : ONTIME,
+    f: v => fmt.pct(v), showValues: d => fmt.pct(d.negative_review_rate),
+    tipFn: i => { const d = delay[i]; return `<b>${d.delivery_vs_promise.split('. ')[1]}</b><br>1–2 star reviews <span class="num">${fmt.pct(d.negative_review_rate, 1)}</span><br>5 star reviews <span class="num">${fmt.pct(d.five_star_rate, 1)}</span><br>Average score <span class="num">${d.avg_review_score.toFixed(2)}</span><br><span class="num">${fmt.int(d.reviewed_orders)}</span> orders`; },
+  });
+
+  const lm = document.getElementById('ch-latemonthly');
+  lm.innerHTML = '<div style="font-size:12.5px;color:var(--ink-2)">Late delivery rate</div><div id="lm1"></div><div style="font-size:12.5px;color:var(--ink-2);margin-top:6px">Average review score</div><div id="lm2"></div>';
+  const tipM = d => `<b>${fmt.month(d.purchase_month)}</b><br>Late <span class="num">${fmt.pct(d.late_delivery_rate, 1)}</span><br>Avg review <span class="num">${d.avg_review_score.toFixed(2)}</span>`;
+  const peaks = [10, 14];
+  line(document.getElementById('lm1'), monthly, { value: d => d.late_delivery_rate, color: LATE, f: v => fmt.pct(v), min: 0, max: 0.2, h: 120, labels: false, tipFn: tipM, annotate: peaks });
+  line(document.getElementById('lm2'), monthly, { value: d => d.avg_review_score, color: ONTIME, f: v => v.toFixed(1), min: 3.6, max: 4.4, h: 140, tipFn: tipM });
+
+  const root = Object.fromEntries(DATA.rootCause.map(d => [d.seller_handover, d]));
+  const on = root['Seller on time'], off = root['Seller missed ship deadline'];
+  stack(document.getElementById('ch-root'), [
+    { share: on.share_of_all_late_orders, color: ONTIME, label: 'seller shipped on time',
+      tip: `<b>Seller met the shipping deadline</b><br><span class="num">${fmt.int(on.late_orders)}</span> late orders<br>Late rate <span class="num">${fmt.pct(on.late_rate, 1)}</span><br>Median transit <span class="num">${on.median_transit_days}</span> days` },
+    { share: off.share_of_all_late_orders, color: LATE, label: 'seller shipped late',
+      tip: `<b>Seller missed the shipping deadline</b><br><span class="num">${fmt.int(off.late_orders)}</span> late orders<br>Late rate <span class="num">${fmt.pct(off.late_rate, 1)}</span><br>Median handling <span class="num">${off.median_handling_days}</span> days` },
+  ]);
+
+  const avg = DATA.states.reduce((s, d) => s + d.late_orders, 0) / DATA.states.reduce((s, d) => s + d.delivered_orders, 0);
+  const states = DATA.states.filter(d => d.delivered_orders >= 300).sort((a, b) => b[stateSort] - a[stateSort]);
+  hbars(document.getElementById('ch-states'), states, {
+    value: d => d[stateSort], label: d => d.customer_state,
+    color: d => d.late_rate > avg * 1.5 ? LATE : ONTIME,
+    f: stateSort === 'late_rate' ? v => fmt.pct(v) : fmt.int,
+    avg: stateSort === 'late_rate' ? avg : null,
+    note: d => stateSort === 'late_rate' ? `${fmt.pct(d.late_rate, 1)} · ${fmt.int(d.delivered_orders)} orders` : `${fmt.int(d.late_orders)} late · ${fmt.pct(d.late_rate, 1)}`,
+    tipFn: d => `<b>${d.customer_state}</b> · ${d.region}<br>Late <span class="num">${fmt.pct(d.late_rate, 1)}</span> of <span class="num">${fmt.int(d.delivered_orders)}</span><br>Median delivery <span class="num">${d.median_delivery_days}</span> days<br>Median distance <span class="num">${fmt.int(d.median_distance_km)}</span> km<br>Freight / item value <span class="num">${fmt.pct(d.freight_to_item_value, 1)}</span><br>Avg review <span class="num">${d.avg_review_score.toFixed(2)}</span>`,
+  });
+
+  const promise = DATA.promise;
+  columns(document.getElementById('ch-promise'), promise, {
+    value: d => d.delivered_orders, label: d => d.days_vs_promise % 10 === 0 ? String(d.days_vs_promise) : '',
+    color: d => d.days_vs_promise > 0 ? LATE : ONTIME, f: fmt.int, h: 240,
+    tipFn: i => { const d = promise[i], k = d.days_vs_promise; return `<b>${k === 0 ? 'On the promised day' : Math.abs(k) + (Math.abs(k) === 1 ? ' day ' : ' days ') + (k < 0 ? 'early' : 'late')}</b><br><span class="num">${fmt.int(d.delivered_orders)}</span> orders`; },
+  });
+
+  heatmap(document.getElementById('ch-cohort'), DATA.cohorts);
+
+  const sellers = DATA.sellers;
+  grouped(document.getElementById('ch-sellers'), sellers, {
+    a: d => d.share_of_gmv, b: d => d.share_of_negative_reviews, colors: [ONTIME, SOFT],
+    label: (d, i) => i === 0 ? 'Top 10%' : i === 9 ? 'Bottom' : `${i * 10}–${i * 10 + 10}%`,
+    f: v => fmt.pct(v),
+    tipFn: i => { const d = sellers[i]; return `<b>Decile ${d.gmv_decile}</b> · ${fmt.int(d.sellers)} sellers<br>GMV <span class="num">${fmt.brl(d.gmv_brl)}</span> (${fmt.pct(d.share_of_gmv, 1)})<br>Bad reviews <span class="num">${fmt.pct(d.share_of_negative_reviews, 1)}</span>`; },
+  });
+}
+
+document.querySelectorAll('[data-m]').forEach(b => b.addEventListener('click', () => {
+  monthlyMeasure = b.dataset.m;
+  document.querySelectorAll('[data-m]').forEach(x => x.setAttribute('aria-pressed', x === b));
+  drawCharts();
+}));
+document.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => {
+  stateSort = b.dataset.s;
+  document.querySelectorAll('[data-s]').forEach(x => x.setAttribute('aria-pressed', x === b));
+  drawCharts();
+}));
+
+render();
+drawCharts();
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(drawCharts, 120); });
+</script>
+</body>
+</html>
