@@ -1,0 +1,3 @@
+seller_handover,delivered_orders,late_orders,late_rate,median_handling_days,median_transit_days,share_of_all_late_orders
+Seller missed ship deadline,8723,1814,0.208,7.6,7.2,0.2778
+Seller on time,87581,4717,0.0539,2.0,7.1,0.7222

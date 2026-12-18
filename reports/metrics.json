@@ -1,0 +1,83 @@
+{
+  "kpis": {
+    "orders": 97910.0,
+    "customers": 94707.0,
+    "gmv_brl": 13449530.0,
+    "freight_brl": 2238867.0,
+    "avg_order_value_brl": 160.24,
+    "late_delivery_rate": 0.0679,
+    "early_delivery_rate": 0.9187,
+    "median_delivery_days": 10.2,
+    "avg_promised_days": 23.6,
+    "avg_review_score": 4.12,
+    "negative_review_rate": 0.1385
+  },
+  "retention": {
+    "customers": 94990.0,
+    "ever_returned_rate": 0.0217,
+    "returned_within_180d_rate": 0.0199,
+    "median_days_to_return": 74.0,
+    "avg_lifetime_spend_returning": 321.38,
+    "avg_lifetime_spend_one_time": 162.26,
+    "share_of_spend_from_returns": 0.0226
+  },
+  "model_late_delivery_negative_review": {
+    "n_orders": 95082,
+    "n_late": 6333,
+    "negative_rate_late": 0.6246644560240012,
+    "negative_rate_on_time": 0.0925869587262955,
+    "odds_ratio": 16.417666342245475,
+    "odds_ratio_ci_low": 15.468702999347387,
+    "odds_ratio_ci_high": 17.424846035034196,
+    "p_value": 0.0,
+    "marginal_effect_pp": 50.765840527180096,
+    "marginal_effect_ci_low_pp": 49.47667521984332,
+    "marginal_effect_ci_high_pp": 52.05500583451686,
+    "pseudo_r2": 0.16863488069968158
+  },
+  "model_late_first_delivery_return": {
+    "n_customers": 54941,
+    "n_late_first_order": 3643,
+    "return_rate_late": 0.01564644523744167,
+    "return_rate_on_time": 0.020351670630433936,
+    "difference_pp": -0.47052253929922677,
+    "difference_ci_low_pp": -0.8916441146579117,
+    "difference_ci_high_pp": -0.049400963940541845,
+    "two_proportion_p_value": 0.028529760757005862,
+    "adjusted_odds_ratio": 0.8071827196488144,
+    "adjusted_odds_ratio_ci_low": 0.6140921977064673,
+    "adjusted_odds_ratio_ci_high": 1.060987169895767,
+    "adjusted_p_value": 0.12464206379471517
+  },
+  "impact": {
+    "period": "2017-09-01 to 2018-08-31",
+    "orders_delivered_last_12m": 74206,
+    "late_orders_last_12m": 5762,
+    "negative_reviews_last_12m": 11374,
+    "negative_reviews_caused_by_lateness_last_12m": 2925,
+    "share_of_negative_reviews_caused_by_lateness": 0.2571766951974782,
+    "negative_reviews_avoided_if_late_rate_halved": 1463,
+    "share_late_with_seller_on_time": 0.7222,
+    "share_late_with_seller_missed_deadline": 0.2778,
+    "late_rate_when_seller_missed_deadline": 0.208,
+    "late_rate_when_seller_on_time": 0.0539,
+    "top_3_states_by_late_orders": [
+      "SP",
+      "RJ",
+      "MG"
+    ],
+    "top_3_states_share_of_late_orders": 0.5867768595041323,
+    "rj_share_of_deliveries": 0.12801907328703224,
+    "rj_share_of_late_orders": 0.2288031833486379,
+    "rj_late_rate": 0.1211,
+    "peak_months_share_of_late_orders_last_12m": 0.5480735855605693,
+    "late_rate_outside_peak_months_last_12m": 0.048800599700149924,
+    "first_time_customers_last_12m": 72764,
+    "avg_spend_after_return_brl": 172.4827180232558,
+    "gmv_per_1pp_more_returning_customers_brl": 125505.32494244186,
+    "gmv_last_12m_brl": 10368678.87,
+    "problem_sellers": 28,
+    "problem_sellers_share_of_gmv": 0.0232,
+    "problem_sellers_share_of_negative_reviews": 0.0595
+  }
+}
