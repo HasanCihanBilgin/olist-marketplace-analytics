@@ -1,0 +1,11 @@
+# data and warehouse are rebuilt by the pipeline
+data/raw/*.csv
+warehouse/*.duckdb
+warehouse/*.wal
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+.ipynb_checkpoints/
+.DS_Store
+~$*.pbix
